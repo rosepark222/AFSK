@@ -1003,31 +1003,31 @@ static bool micDspReady = false;
 static float lastRoughCorrelation = 0.0f;
 static float lastBeatHz = 0.0f;
 static float rowBuf[2 * FFT_N];
-static uint8_t visitedBits[CHIRP_SAMPLES / 8];
+//static uint8_t visitedBits[CHIRP_SAMPLES / 8];
 static float twLo[2 * 256];
 static float twHi[2 * 128];
 
-static int loadFloatFile(const char *name, float *dest, uint32_t maxCount) {
-  File f = SD.open(name, FILE_READ);
-  if (!f) { Serial.printf("[mic] Cannot open reference file: %s\n", name); return -1; }
-  static char readBuf[512];
-  char token[40]; uint32_t tokenLen = 0, count = 0;
-  while (f.available() && count < maxCount) {
-    int n = f.read(readBuf, sizeof(readBuf));
-    if (n <= 0) break;
-    for (int i = 0; i < n && count < maxCount; ++i) {
-      char c = readBuf[i];
-      if (c==' ' || c=='\n' || c=='\r' || c=='\t' || c==',' || c==';') {
-        if (tokenLen) { token[tokenLen]=0; dest[count++]=strtof(token,nullptr); tokenLen=0; }
-      } else if (tokenLen < sizeof(token)-1) token[tokenLen++]=c;
-    }
-  }
-  if (tokenLen && count < maxCount) { token[tokenLen]=0; dest[count++]=strtof(token,nullptr); }
-  f.close();
-  if (count != maxCount) Serial.printf("[mic] WARNING: %s loaded %lu/%lu samples\n", name, (unsigned long)count, (unsigned long)maxCount);
-  for (uint32_t i=count; i<maxCount; ++i) dest[i]=0.0f;
-  return (int)count;
-}
+// static int loadFloatFile(const char *name, float *dest, uint32_t maxCount) {
+//   File f = SD.open(name, FILE_READ);
+//   if (!f) { Serial.printf("[mic] Cannot open reference file: %s\n", name); return -1; }
+//   static char readBuf[512];
+//   char token[40]; uint32_t tokenLen = 0, count = 0;
+//   while (f.available() && count < maxCount) {
+//     int n = f.read(readBuf, sizeof(readBuf));
+//     if (n <= 0) break;
+//     for (int i = 0; i < n && count < maxCount; ++i) {
+//       char c = readBuf[i];
+//       if (c==' ' || c=='\n' || c=='\r' || c=='\t' || c==',' || c==';') {
+//         if (tokenLen) { token[tokenLen]=0; dest[count++]=strtof(token,nullptr); tokenLen=0; }
+//       } else if (tokenLen < sizeof(token)-1) token[tokenLen++]=c;
+//     }
+//   }
+//   if (tokenLen && count < maxCount) { token[tokenLen]=0; dest[count++]=strtof(token,nullptr); }
+//   f.close();
+//   if (count != maxCount) Serial.printf("[mic] WARNING: %s loaded %lu/%lu samples\n", name, (unsigned long)count, (unsigned long)maxCount);
+//   for (uint32_t i=count; i<maxCount; ++i) dest[i]=0.0f;
+//   return (int)count;
+// }
 
 static void buildTwiddles() {
   for (int b=0;b<256;b++) { double a=-2.0*M_PI*b/CHIRP_SAMPLES; twLo[2*b]=cosf(a); twLo[2*b+1]=sinf(a); }
@@ -1054,24 +1054,24 @@ static inline void dft8(float *re, float *im) {
   re[3]=er[3]+w3r; im[3]=ei[3]+w3i; re[7]=er[3]-w3r; im[7]=ei[3]-w3i;
 }
 
-static void fft32768(float *re, float *im) {
-  for(uint32_t row=0;row<NUM_ROWS;row++) {
-    for(uint32_t n=0;n<FFT_N;n++){ rowBuf[2*n]=re[NUM_ROWS*n+row]; rowBuf[2*n+1]=im[NUM_ROWS*n+row]; }
-    arm_cfft_f32(&arm_cfft_sR_f32_len4096,rowBuf,0,1);
-    for(uint32_t k=0;k<FFT_N;k++){ re[NUM_ROWS*k+row]=rowBuf[2*k]; im[NUM_ROWS*k+row]=rowBuf[2*k+1]; }
-  }
-  for(uint32_t k=0;k<FFT_N;k++) {
-    float *pr=&re[NUM_ROWS*k],*pi=&im[NUM_ROWS*k]; float xr[8],xi[8]; xr[0]=pr[0]; xi[0]=pi[0];
-    for(uint32_t r=1;r<NUM_ROWS;r++){float c,s;getTwiddle(r*k,c,s);xr[r]=pr[r]*c-pi[r]*s;xi[r]=pr[r]*s+pi[r]*c;}
-    dft8(xr,xi); for(uint32_t r=0;r<NUM_ROWS;r++){pr[r]=xr[r];pi[r]=xi[r];}
-  }
-  memset(visitedBits,0,sizeof(visitedBits));
-  for(uint32_t st=1;st<CHIRP_SAMPLES-1;st++) {
-    if(visitedBits[st>>3]&(1u<<(st&7))) continue;
-    float cr=re[st],ci=im[st]; uint32_t cur=st;
-    do { uint32_t d=(cur*FFT_N)%(CHIRP_SAMPLES-1); float tr=re[d],ti=im[d];re[d]=cr;im[d]=ci;cr=tr;ci=ti;visitedBits[d>>3]|=(uint8_t)(1u<<(d&7));cur=d; } while(cur!=st);
-  }
-}
+// static void fft32768(float *re, float *im) {
+//   for(uint32_t row=0;row<NUM_ROWS;row++) {
+//     for(uint32_t n=0;n<FFT_N;n++){ rowBuf[2*n]=re[NUM_ROWS*n+row]; rowBuf[2*n+1]=im[NUM_ROWS*n+row]; }
+//     arm_cfft_f32(&arm_cfft_sR_f32_len4096,rowBuf,0,1);
+//     for(uint32_t k=0;k<FFT_N;k++){ re[NUM_ROWS*k+row]=rowBuf[2*k]; im[NUM_ROWS*k+row]=rowBuf[2*k+1]; }
+//   }
+//   for(uint32_t k=0;k<FFT_N;k++) {
+//     float *pr=&re[NUM_ROWS*k],*pi=&im[NUM_ROWS*k]; float xr[8],xi[8]; xr[0]=pr[0]; xi[0]=pi[0];
+//     for(uint32_t r=1;r<NUM_ROWS;r++){float c,s;getTwiddle(r*k,c,s);xr[r]=pr[r]*c-pi[r]*s;xi[r]=pr[r]*s+pi[r]*c;}
+//     dft8(xr,xi); for(uint32_t r=0;r<NUM_ROWS;r++){pr[r]=xr[r];pi[r]=xi[r];}
+//   }
+//   memset(visitedBits,0,sizeof(visitedBits));
+//   for(uint32_t st=1;st<CHIRP_SAMPLES-1;st++) {
+//     if(visitedBits[st>>3]&(1u<<(st&7))) continue;
+//     float cr=re[st],ci=im[st]; uint32_t cur=st;
+//     do { uint32_t d=(cur*FFT_N)%(CHIRP_SAMPLES-1); float tr=re[d],ti=im[d];re[d]=cr;im[d]=ci;cr=tr;ci=ti;visitedBits[d>>3]|=(uint8_t)(1u<<(d&7));cur=d; } while(cur!=st);
+//   }
+// }
 
 // Analytic reference z[n] = w[n] * exp(j*phi[n]), built with the same phase law as spkGenerateChirp().
 // Put this in the mic section, above micBegin().
@@ -1300,8 +1300,8 @@ static float peakLagFromProfile(const float* mag, int32_t n, float lag0) {
 }
 
 
-static constexpr uint8_t ROUGH_FOLLOW_HOPS = 5;      // correlations after the first crossing
-static constexpr float   ROUGH_PEAK_ACCEPT = 0.30f;  // peak within the window must reach this
+static constexpr uint8_t ROUGH_FOLLOW_HOPS = 5;      // hops after the first crossing
+static constexpr float   ROUGH_PEAK_ACCEPT = 0.20f;  // peak within the window must reach this
 
 static bool    roughArmed  = false;
 static uint8_t roughCount  = 0;      // follow-up hops done
@@ -1313,9 +1313,9 @@ static bool dechirp(Context* ctx) {
   if(!micDspReady || samplesInRing<CHIRP_SAMPLES || samplesSinceSearch<SEARCH_STEP_N) return false;
   samplesSinceSearch=0;
   
-  uint32_t start = ARM_DWT_CYCCNT;
+  //uint32_t start = ARM_DWT_CYCCNT;
   lastRoughCorrelation=roughCorrelation();
-  uint32_t cycles = ARM_DWT_CYCCNT - start;
+  //uint32_t cycles = ARM_DWT_CYCCNT - start;
   // Serial.printf("roughCorrelation %.4f took %u cycles (870K cycles budget for hop-64 correlation)\n",lastRoughCorrelation, cycles);
 
   if(!roughArmed) {
@@ -1367,8 +1367,9 @@ arcsin = arcsin < -1.0 ? -1.0 : arcsin;
 arcsin = arcsin > 1.0 ? 1.0 : arcsin;
 float angleRad = asin(arcsin); 
 float angleDeg = angleRad * (180.0 / PI);
-// for(int32_t i=0; i<=PROF_LAGS; i++)
-//   Serial.printf("  %d, %.3f, %.3f\n", i, profL[i], profR[i]);
+
+for(int32_t i=0; i<=PROF_LAGS; i++) Serial.printf("  %d, %.3f, %.3f\n", i, profL[i], profR[i]);
+
 Serial.printf("  lagL=%.3f, lagR=%.3f, dt=%.6f,  dd=%.3f, arcsin=%.3f, angleRad=%.3f, angleDeg=%.3f\n", 
                 lagL, lagR, dt, dd, arcsin, angleRad, angleDeg);
 
@@ -2161,7 +2162,36 @@ private:
 // SEQUENCES erp029
 // Step = { prim, param, timeout_ms, onFail, gotoIdx }
 // ============================================================================
-#define ROBOT_ROLE 6    // Robot A = 1, Robot B = 2
+#define ROBOT_ROLE 2    // Robot A = 1, Robot B = 2
+
+static const Step CHAN_EST_A_11[] = {
+  { Prim::SEND_CHIRP,      (float)CMD_LED_ON,  700, OnFail::ABORT, 0 },
+  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+  { Prim::SEND_CHIRP,      (float)CMD_LED_OFF, 700, OnFail::RETRY, 0 },  // 
+  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+  { Prim::SEND_CHIRP,      (float)CMD_LED_ON,  700, OnFail::ABORT, 0 },
+  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+  { Prim::SEND_CHIRP,      (float)CMD_LED_OFF, 700, OnFail::RETRY, 0 },  // 
+  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 }, 
+  { Prim::SEND_CHIRP,      (float)CMD_LED_ON,  700, OnFail::ABORT, 0 },
+  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+  { Prim::SEND_CHIRP,      (float)CMD_LED_OFF, 700, OnFail::RETRY, 0 },  // 
+  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+};
+
+static const Step CHAN_EST_B_12[] = {
+ 
+  { Prim::LCD1_ON,         0,  5000, OnFail::ABORT, 0 }, // play yes and abort the seq if play gets timed out
+  { Prim::WAIT,            0,   1000, OnFail::ABORT, 0 },   // 3  settle (overlaps the superstructure settle)
+  { Prim::LCD1_OFF,        0,  5000, OnFail::ABORT, 0 }, // play yes and abort the seq if play gets timed out
+  { Prim::LISTEN_CHIRP,    0,  100000, OnFail::ABORT, 0 },   // 4
+  //{ Prim::LCD1_ON,         0,  5000, OnFail::ABORT, 0 }, // play yes and abort the seq if play gets timed out
+  //{ Prim::WAIT,            0,   1000, OnFail::ABORT, 0 },   // 3  settle (overlaps the superstructure settle)
+  //{ Prim::TURN,            NAN,   3000, OnFail::ABORT, 0 },   // 7  NAN = use ctx.bearing
+//  { Prim::LISTEN_CHIRP,    0,  100000, OnFail::ABORT, 0 },   // 4
+
+};
+
 
 // ROLE6
 static const Step SEQ_GYRO_TEST[] = {
@@ -2170,7 +2200,7 @@ static const Step SEQ_GYRO_TEST[] = {
   { Prim::PLAY_WAVE,          0,  5000, OnFail::ABORT, 0 },
 };
 
-static const Step SEQ_TALK_CHIRP[] = {
+static const Step SEQ_TALK_CHIRP_1[] = {
   // Robot A: SOS -> listen for RESCUE -> REPLY. Retry SOS if RESCUE times out.
   { Prim::SEND_CHIRP,   (float)CHIRP_TAG_SOS,    1000, OnFail::ABORT, 0 },
   { Prim::LISTEN_CHIRP, (float)CHIRP_TAG_RESCUE, 15000, OnFail::GOTO, 0 },
@@ -2180,7 +2210,7 @@ static const Step SEQ_TALK_CHIRP[] = {
 
 };
 
-static const Step SEQ_LISTEN_CHIRP[] = {
+static const Step SEQ_LISTEN_CHIRP_2[] = {
   // Robot B: listen SOS -> send RESCUE -> listen REPLY -> calculate distance.
   { Prim::LISTEN_CHIRP,    (float)CHIRP_TAG_SOS,    100000, OnFail::GOTO, 0 },
   { Prim::SEND_CHIRP,      (float)CHIRP_TAG_RESCUE, 1000,   OnFail::ABORT, 0 },
@@ -2352,9 +2382,9 @@ void setup() {
   sup.begin();                                     // init pins, gyro calibration, audio in/out
 
   #if ROBOT_ROLE == 1 
-    seq.load(SEQ_TALK_CHIRP, sizeof(SEQ_TALK_CHIRP) / sizeof(SEQ_TALK_CHIRP[0]), &ctx);
+    seq.load(SEQ_TALK_CHIRP_1, sizeof(SEQ_TALK_CHIRP_1) / sizeof(SEQ_TALK_CHIRP_1[0]), &ctx);
   #elif ROBOT_ROLE == 2
-    seq.load(SEQ_LISTEN_CHIRP, sizeof(SEQ_LISTEN_CHIRP) / sizeof(SEQ_LISTEN_CHIRP[0]), &ctx);
+    seq.load(SEQ_LISTEN_CHIRP_2, sizeof(SEQ_LISTEN_CHIRP_2) / sizeof(SEQ_LISTEN_CHIRP_2[0]), &ctx);
   #elif ROBOT_ROLE == 3
     seq.load(SEQ_TALK_AFSK, sizeof(SEQ_TALK_AFSK) / sizeof(SEQ_TALK_AFSK[0]), &ctx);
   #elif ROBOT_ROLE == 4
@@ -2363,6 +2393,10 @@ void setup() {
     seq.load(SEQ_WAVE_TEST, sizeof(SEQ_WAVE_TEST) / sizeof(SEQ_WAVE_TEST[0]), &ctx);
  #elif ROBOT_ROLE == 6
     seq.load(SEQ_GYRO_TEST, sizeof(SEQ_GYRO_TEST) / sizeof(SEQ_GYRO_TEST[0]), &ctx);
+ #elif ROBOT_ROLE == 11
+    seq.load(CHAN_EST_A_11, sizeof(CHAN_EST_A_11) / sizeof(CHAN_EST_A_11[0]), &ctx);
+ #elif ROBOT_ROLE == 12
+    seq.load(CHAN_EST_B_12, sizeof(CHAN_EST_B_12) / sizeof(CHAN_EST_B_12[0]), &ctx);
   #else
     #error "invalid"
 
