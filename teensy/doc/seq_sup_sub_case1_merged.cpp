@@ -1368,6 +1368,7 @@ arcsin = arcsin > 1.0 ? 1.0 : arcsin;
 float angleRad = asin(arcsin); 
 float angleDeg = angleRad * (180.0 / PI);
 
+
 for(int32_t i=0; i<=PROF_LAGS; i++) Serial.printf("  %d, %.3f, %.3f\n", i, profL[i], profR[i]);
 
 Serial.printf("  lagL=%.3f, lagR=%.3f, dt=%.6f,  dd=%.3f, arcsin=%.3f, angleRad=%.3f, angleDeg=%.3f\n", 
@@ -2162,21 +2163,21 @@ private:
 // SEQUENCES erp029
 // Step = { prim, param, timeout_ms, onFail, gotoIdx }
 // ============================================================================
-#define ROBOT_ROLE 2    // Robot A = 1, Robot B = 2
+#define ROBOT_ROLE 13    // Robot A = 1, Robot B = 2
 
 static const Step CHAN_EST_A_11[] = {
   { Prim::SEND_CHIRP,      (float)CMD_LED_ON,  700, OnFail::ABORT, 0 },
-  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+  { Prim::WAIT,                            0, 10000, OnFail::ABORT, 0 },    
   { Prim::SEND_CHIRP,      (float)CMD_LED_OFF, 700, OnFail::RETRY, 0 },  // 
-  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+  { Prim::WAIT,                            0, 10000, OnFail::ABORT, 0 },    
   { Prim::SEND_CHIRP,      (float)CMD_LED_ON,  700, OnFail::ABORT, 0 },
-  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+  { Prim::WAIT,                            0, 10000, OnFail::ABORT, 0 },    
   { Prim::SEND_CHIRP,      (float)CMD_LED_OFF, 700, OnFail::RETRY, 0 },  // 
-  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 }, 
+  { Prim::WAIT,                            0, 10000, OnFail::ABORT, 0 }, 
   { Prim::SEND_CHIRP,      (float)CMD_LED_ON,  700, OnFail::ABORT, 0 },
-  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+  { Prim::WAIT,                            0, 10000, OnFail::ABORT, 0 },    
   { Prim::SEND_CHIRP,      (float)CMD_LED_OFF, 700, OnFail::RETRY, 0 },  // 
-  { Prim::WAIT,                            0, 5000, OnFail::ABORT, 0 },    
+  { Prim::WAIT,                            0, 10000, OnFail::ABORT, 0 },    
 };
 
 static const Step CHAN_EST_B_12[] = {
@@ -2189,6 +2190,15 @@ static const Step CHAN_EST_B_12[] = {
   //{ Prim::WAIT,            0,   1000, OnFail::ABORT, 0 },   // 3  settle (overlaps the superstructure settle)
   //{ Prim::TURN,            NAN,   3000, OnFail::ABORT, 0 },   // 7  NAN = use ctx.bearing
 //  { Prim::LISTEN_CHIRP,    0,  100000, OnFail::ABORT, 0 },   // 4
+
+};
+
+static const Step CHIRP_N_MOVE_13[] = {
+ 
+
+  { Prim::WAIT,            0,    1000, OnFail::ABORT, 0 },   // 3  settle (overlaps the superstructure settle)
+  { Prim::LISTEN_CHIRP,    0,  100000, OnFail::ABORT, 0 },   // 4
+  { Prim::DRIVE,        1.0f,    4000, OnFail::ABORT, 0 };
 
 };
 
@@ -2219,20 +2229,35 @@ static const Step SEQ_LISTEN_CHIRP_2[] = {
   { Prim::WAIT, -1, 5000, OnFail::GOTO, 0 }, 
 };
 
+// ROLE 3
 static const Step SEQ_TALK_AFSK[] = {
 
-  { Prim::SEND_AFSK,       (float)CMD_LED_ON, 1500, OnFail::RETRY, 0 },  // 
+
+  { Prim::SEND_AFSK,       (float)CMD_SEND_ACK, 1500, OnFail::RETRY, 0 },  // 
   { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
-  { Prim::SEND_AFSK,      (float)CMD_LED_OFF, 1500, OnFail::RETRY, 0 },  // 
+  { Prim::SEND_AFSK,       (float)CMD_SEND_ACK, 1500, OnFail::RETRY, 0 },  // 
   { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
-  { Prim::SEND_AFSK,       (float)CMD_LED_ON, 1500, OnFail::RETRY, 0 },  // 
+  { Prim::SEND_AFSK,       (float)CMD_SEND_ACK, 1500, OnFail::RETRY, 0 },  // 
   { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
-  { Prim::SEND_AFSK,      (float)CMD_LED_OFF, 1500, OnFail::RETRY, 0 },  // 
+  { Prim::SEND_AFSK,       (float)CMD_SEND_ACK, 1500, OnFail::RETRY, 0 },  // 
   { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
-  { Prim::SEND_AFSK,       (float)CMD_LED_ON, 1500, OnFail::RETRY, 0 },  // 
+  { Prim::SEND_AFSK,       (float)CMD_SEND_ACK, 1500, OnFail::RETRY, 0 },  // 
   { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
-  { Prim::SEND_AFSK,      (float)CMD_LED_OFF, 1500, OnFail::RETRY, 0 },  // 
+  { Prim::SEND_AFSK,       (float)CMD_SEND_ACK, 1500, OnFail::RETRY, 0 },  // 
   { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
+
+  // { Prim::SEND_AFSK,       (float)CMD_LED_ON, 1500, OnFail::RETRY, 0 },  // 
+  // { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
+  // { Prim::SEND_AFSK,      (float)CMD_LED_OFF, 1500, OnFail::RETRY, 0 },  // 
+  // { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
+  // { Prim::SEND_AFSK,       (float)CMD_LED_ON, 1500, OnFail::RETRY, 0 },  // 
+  // { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
+  // { Prim::SEND_AFSK,      (float)CMD_LED_OFF, 1500, OnFail::RETRY, 0 },  // 
+  // { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
+  // { Prim::SEND_AFSK,       (float)CMD_LED_ON, 1500, OnFail::RETRY, 0 },  // 
+  // { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
+  // { Prim::SEND_AFSK,      (float)CMD_LED_OFF, 1500, OnFail::RETRY, 0 },  // 
+  // { Prim::WAIT,                            0, 3000, OnFail::ABORT, 0 },    
 };
 
 
@@ -2247,7 +2272,7 @@ static const Step SEQ_WAVE_TEST[] = {
 };
  
 
-
+// ROLE 4
 static const Step SEQ_LISTEN_AFSK[] = {
   { Prim::LCD1_ON,         0,  5000, OnFail::ABORT, 0 }, // play yes and abort the seq if play gets timed out
   { Prim::WAIT,            0,   1000, OnFail::ABORT, 0 },   // 3  settle (overlaps the superstructure settle)
@@ -2397,7 +2422,10 @@ void setup() {
     seq.load(CHAN_EST_A_11, sizeof(CHAN_EST_A_11) / sizeof(CHAN_EST_A_11[0]), &ctx);
  #elif ROBOT_ROLE == 12
     seq.load(CHAN_EST_B_12, sizeof(CHAN_EST_B_12) / sizeof(CHAN_EST_B_12[0]), &ctx);
+ #elif ROBOT_ROLE == 13
+    seq.load(CHIRP_N_MOVE_13, sizeof(CHIRP_N_MOVE_13) / sizeof(CHIRP_N_MOVE_13[0]), &ctx);
   #else
+
     #error "invalid"
 
   #endif
