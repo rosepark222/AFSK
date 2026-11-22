@@ -53,9 +53,12 @@ namespace cfg {
   constexpr float   TURN_CREEP_DEG   = 12.0f;   // inside this error, use pulses instead of cruise
   constexpr uint32_t TURN_PULSE_ON_MS     = 40; // creep pulse length
   constexpr uint32_t TURN_PULSE_PERIOD_MS = 150;// creep pulse period (off time = period - on)
+
   constexpr float   TURN_TOL_DEG     = 10.0f;
   constexpr float   TURN_RATE_OK_DPS = 5.0f;    // must be nearly still to finish
   constexpr uint32_t TURN_HOLD_MS    = 120;     // in tolerance AND still for this long
+  constexpr uint32_t TURN_ZERO_MS    = 150;     // stand still and re-measure gyro bias before every turn
+  constexpr float   TURN_ZERO_MAX_SD_DPS = 2.0f;// skip the re-zero if readings are noisier than this (robot moving)
 
   // timer fallback if gyro is dead (calibrate on your floor + battery)
   constexpr int     OPENLOOP_TURN_PWM = 200;
@@ -1635,6 +1638,12 @@ public:
     badReads_ = 0; gyroOk_ = true;
     lastGoodMs_ = millis();
 
+    if (zeroing_) {                                 // pre-turn bias measurement: collect raw samples only
+      zeroSum_ += raw; zeroSumSq_ += (double)raw * raw; zeroN_++;
+      rate_ = 0;
+      return;
+    }
+
     // Long gap (e.g. mic DSP / blocking TX ran): we still refreshed the reading above,
     // but dt is meaningless, so don't integrate it.
     if (dtUs > cfg::GYRO_MAX_DT_US) return;
@@ -1669,6 +1678,9 @@ public:
       }
       mode_ = TURNING;
       lastDbgMs_ = 0;
+      zeroing_ = useGyro_;                         // gyro turns begin with a short still period
+      zeroEndMs_ = now + cfg::TURN_ZERO_MS;
+      zeroSum_ = 0; zeroSumSq_ = 0; zeroN_ = 0;
       Serial.printf("[chassis] TURN start deg=%.1f useGyro=%d gyroOk=%d yaw=%.1f target=%.1f\n",
                     deg, (int)useGyro_, (int)gyroOk_, yaw_, targetYaw_);
     } else {                                       // DRIVE, param = feet
@@ -1695,7 +1707,7 @@ public:
     forceIdle();
   }
   bool isIdle() const override { return mode_ == STOPPED; }
-  void forceIdle() override    { setMotors(0, 0); mode_ = STOPPED; }
+  void forceIdle() override    { setMotors(0, 0); mode_ = STOPPED; zeroing_ = false; }
 
 private:
   enum Mode : uint8_t { STOPPED, TURNING, DRIVING };
@@ -1720,6 +1732,29 @@ private:
       Serial.println("[chassis] gyro stale during turn -> FAIL");
       return Result::FAIL;
     }
+
+    if (zeroing_) {                                // motors off, measure the true gyro offset
+      setMotors(0, 0);
+      if ((int32_t)(now - zeroEndMs_) < 0) return Result::RUNNING;
+      zeroing_ = false;
+      if (zeroN_ >= 20) {
+        const float mean = (float)(zeroSum_ / zeroN_);
+        const float var  = (float)(zeroSumSq_ / zeroN_ - (double)mean * mean);
+        const float sd   = sqrtf(var > 0 ? var : 0);
+        if (sd <= cfg::TURN_ZERO_MAX_SD_DPS) {
+          Serial.printf("[chassis] gyro bias re-zeroed: old=%.2f new=%.2f dps (sd=%.2f, n=%u)\n",
+                        bias_, mean, sd, (unsigned)zeroN_);
+          bias_ = mean;
+        } else {
+          Serial.printf("[chassis] re-zero skipped: robot not still (sd=%.2f dps)\n", sd);
+        }
+      } else {
+        Serial.printf("[chassis] re-zero skipped: only %u samples\n", (unsigned)zeroN_);
+      }
+      lastDbgMs_ = 0;
+      return Result::RUNNING;
+    }
+
 
     float err   = wrap180(targetYaw_ - yaw_);      // + = still need to turn left
     bool  inTol = fabsf(err) < cfg::TURN_TOL_DEG;
@@ -1807,6 +1842,10 @@ private:
   uint32_t holdStartMs_ = 0;
   uint32_t lastDbgMs_ = 0;
   float    lastCmd_ = 0;
+  bool     zeroing_ = false;
+  uint32_t zeroEndMs_ = 0;
+  double   zeroSum_ = 0, zeroSumSq_ = 0;
+  uint16_t zeroN_ = 0;
   uint32_t endMs_ = 0;
 };
 
@@ -2223,7 +2262,7 @@ static const Step CHIRP_DIST_MOVE_14[] = {
   /*4*/ { Prim::COMPUTE_DISTANCE, 0,                       1000,   OnFail::GOTO,  0 },
   /*5*/ { Prim::CHECK_DISTANCE,   1.0f,                    1000,   OnFail::GOTO,  7 },  // if dist < 1.0 the jump to step 6; otherwise DRIVE
   /*6*/ { Prim::DRIVE,            2.0f,                    4000,   OnFail::ABORT, 0 },  // feet
-  /*7*/ { Prim::WAIT,             0,                       2000,   OnFail::GOTO,  0 },  // end; sequence restarts
+  /*7*/ { Prim::WAIT,             0,                       20,   OnFail::GOTO,  0 },  // end; sequence restarts
 };
 
 // ROLE6
