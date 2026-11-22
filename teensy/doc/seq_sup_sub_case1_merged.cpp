@@ -53,7 +53,7 @@ namespace cfg {
   constexpr float   TURN_CREEP_DEG   = 12.0f;   // inside this error, use pulses instead of cruise
   constexpr uint32_t TURN_PULSE_ON_MS     = 40; // creep pulse length
   constexpr uint32_t TURN_PULSE_PERIOD_MS = 150;// creep pulse period (off time = period - on)
-  constexpr float   TURN_TOL_DEG     = 3.0f;
+  constexpr float   TURN_TOL_DEG     = 10.0f;
   constexpr float   TURN_RATE_OK_DPS = 5.0f;    // must be nearly still to finish
   constexpr uint32_t TURN_HOLD_MS    = 120;     // in tolerance AND still for this long
 
@@ -1375,7 +1375,7 @@ for(int32_t i=0; i<=PROF_LAGS; i++) Serial.printf("  %d, %.3f, %.3f\n", i, profL
 Serial.printf("  lagL=%.3f, lagR=%.3f, dt=%.6f,  dd=%.3f, arcsin=%.3f, angleRad=%.3f, angleDeg=%.3f\n", 
                 lagL, lagR, dt, dd, arcsin, angleRad, angleDeg);
 
-ctx->bearing = -1*angleDeg; // negate to turn toward the sound
+ctx->bearing = angleDeg; // negate to turn toward the sound
 
 #endif
 
@@ -2219,10 +2219,11 @@ static const Step CHIRP_DIST_MOVE_14[] = {
   /*0*/ { Prim::LISTEN_CHIRP,     (float)CHIRP_TAG_SOS,    100000, OnFail::GOTO,  0 },
   /*1*/ { Prim::SEND_CHIRP,       (float)CHIRP_TAG_RESCUE, 1000,   OnFail::ABORT, 0 },
   /*2*/ { Prim::LISTEN_CHIRP,     (float)CHIRP_TAG_REPLY,  15000,  OnFail::GOTO,  0 },
-  /*3*/ { Prim::COMPUTE_DISTANCE, 0,                       1000,   OnFail::GOTO,  0 },
-  /*4*/ { Prim::CHECK_DISTANCE,   1.0f,                    1000,   OnFail::GOTO,  6 },  // if dist < 1.0 the jump to step 6; otherwise DRIVE
-  /*5*/ { Prim::DRIVE,            1.0f,                    4000,   OnFail::ABORT, 0 },  // feet
-  /*6*/ { Prim::WAIT,             0,                       2000,   OnFail::GOTO,  0 },  // end; sequence restarts
+  /*3*/ { Prim::TURN,                              NAN,     4000,  OnFail::ABORT, 0 },   // faces ctx->bearing from the last LISTEN_CHIRP
+  /*4*/ { Prim::COMPUTE_DISTANCE, 0,                       1000,   OnFail::GOTO,  0 },
+  /*5*/ { Prim::CHECK_DISTANCE,   1.0f,                    1000,   OnFail::GOTO,  7 },  // if dist < 1.0 the jump to step 6; otherwise DRIVE
+  /*6*/ { Prim::DRIVE,            2.0f,                    4000,   OnFail::ABORT, 0 },  // feet
+  /*7*/ { Prim::WAIT,             0,                       2000,   OnFail::GOTO,  0 },  // end; sequence restarts
 };
 
 // ROLE6
