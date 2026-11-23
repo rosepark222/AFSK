@@ -48,8 +48,10 @@ namespace cfg {
   // Motors have a dead zone (no motion at PWM 137, ~90 dps at 200), so the turn uses
   // full power far away, a predicted-coast cutoff, and short min-PWM pulses near the target.
   constexpr int     TURN_PWM_MAX     = 200;     // cruise PWM while far from target
-  constexpr int     TURN_PWM_MIN     = 160;     // MEASURE: lowest PWM that reliably moves the robot
-  constexpr float   TURN_COAST_S     = 0.08f;   // coast time: cut power when err < rate * this
+  constexpr int     TURN_PWM_MIN     = 175;     // 160 // MEASURE: lowest PWM that reliably moves the robot
+  constexpr float   TURN_COAST_S     = 0.05f;   //0.08 // coast time: cut power when err < rate * this
+
+
   constexpr float   TURN_CREEP_DEG   = 12.0f;   // inside this error, use pulses instead of cruise
   constexpr uint32_t TURN_PULSE_ON_MS     = 40; // creep pulse length
   constexpr uint32_t TURN_PULSE_PERIOD_MS = 150;// creep pulse period (off time = period - on)
@@ -2254,13 +2256,13 @@ static const Step CHIRP_N_MOVE_13[] = {
 // CHECK_DISTANCE fails when the robot is too close; OnFail::GOTO then jumps to step 6,
 // skipping the DRIVE at step 5. (A "failed" check is expected here, not an error.)
 // Needs Robot A running ROLE 1 and A_POSTPROCESS calibrated.
-static const Step CHIRP_DIST_MOVE_14[] = {
+static const Step CHIRP_DIST_MOVE_14[] = { //erp029
   /*0*/ { Prim::LISTEN_CHIRP,     (float)CHIRP_TAG_SOS,    100000, OnFail::GOTO,  0 },
   /*1*/ { Prim::SEND_CHIRP,       (float)CHIRP_TAG_RESCUE, 1000,   OnFail::ABORT, 0 },
   /*2*/ { Prim::LISTEN_CHIRP,     (float)CHIRP_TAG_REPLY,  15000,  OnFail::GOTO,  0 },
-  /*3*/ { Prim::TURN,                              NAN,     4000,  OnFail::ABORT, 0 },   // faces ctx->bearing from the last LISTEN_CHIRP
+  /*3*/ { Prim::TURN,                              NAN,     4000,  OnFail::GOTO, 0  },   // faces ctx->bearing from the last LISTEN_CHIRP
   /*4*/ { Prim::COMPUTE_DISTANCE, 0,                       1000,   OnFail::GOTO,  0 },
-  /*5*/ { Prim::CHECK_DISTANCE,   1.0f,                    1000,   OnFail::GOTO,  7 },  // if dist < 1.0 the jump to step 6; otherwise DRIVE
+  /*5*/ { Prim::CHECK_DISTANCE,   1.5f,                    1000,   OnFail::GOTO,  7 },  // if dist < s.param then skip DRIVE;
   /*6*/ { Prim::DRIVE,            2.0f,                    4000,   OnFail::ABORT, 0 },  // feet
   /*7*/ { Prim::WAIT,             0,                       20,   OnFail::GOTO,  0 },  // end; sequence restarts
 };
