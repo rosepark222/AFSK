@@ -47,21 +47,22 @@ namespace cfg {
   // gyro-closed-loop turn
   // Motors have a dead zone (no motion at PWM 137, ~90 dps at 200), so the turn uses
   // full power far away, a predicted-coast cutoff, and short min-PWM pulses near the target.
+
+
   constexpr int     TURN_PWM_MAX     = 200;     // cruise PWM while far from target
-  constexpr int     TURN_PWM_MIN     = 175;     // 160 // MEASURE: lowest PWM that reliably moves the robot
-  constexpr float   TURN_COAST_S     = 0.05f;   //0.08 // coast time: cut power when err < rate * this
-
-
-  constexpr float   TURN_CREEP_DEG   = 12.0f;   // inside this error, use pulses instead of cruise
-  constexpr uint32_t TURN_PULSE_ON_MS     = 40; // creep pulse length
+  constexpr int     TURN_PWM_MIN     = 175;     // lowest PWM that reliably moves the robot
+  constexpr float   TURN_COAST_S     = 0.05f;   // coast time: effective robot turn time after power is cut off;  cut power when err < rate * this; note that a decelerating robot slows down linearly rather than staying at full speed until stopping 
+  
+  constexpr float   TURN_CREEP_DEG   = 12.0f;   // inside this error, use pulses (reduced power to motors) instead of cruise
+  constexpr uint32_t TURN_PULSE_ON_MS     = 40; // creep pulse length; 40 out of 150, motor power on, the rest dead -- this reduced motor power
   constexpr uint32_t TURN_PULSE_PERIOD_MS = 150;// creep pulse period (off time = period - on)
 
-  constexpr float   TURN_TOL_DEG     = 10.0f;
+  constexpr float   TURN_TOL_DEG     = 10.0f;   // user accepts this error when directing to sound source
   constexpr float   TURN_RATE_OK_DPS = 5.0f;    // must be nearly still to finish
-  constexpr uint32_t TURN_HOLD_MS    = 120;     // in tolerance AND still for this long
-  constexpr uint32_t TURN_ZERO_MS    = 150;     // stand still and re-measure gyro bias before every turn
-  constexpr float   TURN_ZERO_MAX_SD_DPS = 2.0f;// skip the re-zero if readings are noisier than this (robot moving)
-
+  constexpr uint32_t TURN_HOLD_MS    = 120;     // must stay in tolerance AND still for this long (ms) after motors cut off before declaring success
+  constexpr uint32_t TURN_ZERO_MS    = 150;     // before turn, stand still for this duration and re-measure gyro bias before every turn
+  constexpr float   TURN_ZERO_MAX_SD_DPS = 2.0f;// skip the re-zero if standard deviation of readings are larger (gyro is noisier) than this (robot moving)
+ 
   // timer fallback if gyro is dead (calibrate on your floor + battery)
   constexpr int     OPENLOOP_TURN_PWM = 200;
   constexpr float   OPENLOOP_TURN_DPS = 120.0f; // degree per second?
