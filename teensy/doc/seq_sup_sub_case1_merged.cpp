@@ -2,6 +2,7 @@
 #include <Wire.h>
 #include <Adafruit_MPU6050.h>
 #include <Adafruit_Sensor.h>
+#include <Adafruit_VL53L0X.h>
 #include <Audio.h>
 #include <SD.h>
 #include <MTP_Teensy.h>
@@ -26,13 +27,23 @@
 
 // ============================ configuration ==================================
 namespace cfg {
-  // motor driver pins (PWM + DIR style). TODO: match your wiring.
+  // motor driver pins (PWM + DIR style). Confirm these match your wiring.
   constexpr uint8_t ENA = 14; // PWM speed control for Motor A
   constexpr uint8_t ENB = 15; // PWM speed control for Motor B
   constexpr uint8_t IN1 = 34; // Direction control 1
   constexpr uint8_t IN2 = 35; // Direction control 2
   constexpr uint8_t IN3 = 16; // Direction control 3
   constexpr uint8_t IN4 = 17; // Direction control 4
+  // VL53L0X obstacle sensors: XSHUT pins and unique I2C addresses
+  constexpr uint8_t FRONT_XSHUT = 2;
+  constexpr uint8_t LEFT_XSHUT  = 3;
+  constexpr uint8_t RIGHT_XSHUT = 4;
+  constexpr uint8_t FRONT_ADDR  = 0x30;
+  constexpr uint8_t LEFT_ADDR   = 0x31;
+  constexpr uint8_t RIGHT_ADDR  = 0x32;
+  constexpr uint16_t OBSTACLE_STOP_MM = 450;
+  constexpr uint16_t SIDE_CLEAR_MM = 550;
+
   // gyro
   constexpr uint32_t GYRO_PERIOD_US = 2000;     // read gyro at 500 Hz
   constexpr uint32_t GYRO_MAX_DT_US = 20000;    // longer gap (e.g. mic DSP ran): don't integrate
@@ -98,12 +109,12 @@ namespace cfg {
 enum class Prim : uint8_t {
   WAIT, LISTEN_CHIRP, COMPUTE_TDOA, COMPUTE_BEARING, TURN, DRIVE,
   SEND_CHIRP, SEND_AFSK, LISTEN_AFSK, EXEC_RECEIVED_CMD, PLAY_WAVE, LCD1_ON, LCD1_OFF,
-  COMPUTE_DISTANCE, CHECK_DISTANCE, COUNT
+  COMPUTE_DISTANCE, CHECK_DISTANCE, CHECK_OBSTACLE, AVOID_TURN, COUNT
 };
 static const char* PRIM_NAME[] = {
   "WAIT", "LISTEN_CHIRP", "COMPUTE_TDOA", "COMPUTE_BEARING", "TURN", "DRIVE",
   "SEND_CHIRP", "SEND_AFSK", "LISTEN_AFSK", "EXEC_RECEIVED_CMD", "PLAY_WAVE", "LCD1_ON", "LCD_OFF",
-  "COMPUTE_DISTANCE", "CHECK_DISTANCE"
+  "COMPUTE_DISTANCE", "CHECK_DISTANCE", "CHECK_OBSTACLE", "AVOID_TURN"
 };
 
 enum class Result : uint8_t { RUNNING, SUCCESS, TIMEOUT, FAIL, REJECTED, ABORTED };
@@ -174,6 +185,58 @@ static inline void feedWatchdog() {
 #if HAVE_WDT
   g_wdt.feed();
 #endif
+}
+
+// ======================== VL53L0X obstacle sensing =========================
+static Adafruit_VL53L0X g_frontToF;
+static Adafruit_VL53L0X g_leftToF;
+static Adafruit_VL53L0X g_rightToF;
+static bool g_frontToFOk = false, g_leftToFOk = false, g_rightToFOk = false;
+
+static void obstacleSensorsBegin() {
+  Wire.begin();
+  pinMode(cfg::FRONT_XSHUT, OUTPUT);
+  pinMode(cfg::LEFT_XSHUT, OUTPUT);
+  pinMode(cfg::RIGHT_XSHUT, OUTPUT);
+  digitalWrite(cfg::FRONT_XSHUT, LOW);
+  digitalWrite(cfg::LEFT_XSHUT, LOW);
+  digitalWrite(cfg::RIGHT_XSHUT, LOW);
+  delay(20);
+
+  // Bring up one sensor at a time so each starts at the default 0x29 address.
+  digitalWrite(cfg::FRONT_XSHUT, HIGH); delay(10);
+  g_frontToFOk = g_frontToF.begin(0x29, false, &Wire);
+  if (g_frontToFOk) g_frontToF.setAddress(cfg::FRONT_ADDR);
+  else digitalWrite(cfg::FRONT_XSHUT, LOW);
+
+  digitalWrite(cfg::LEFT_XSHUT, HIGH); delay(10);
+  g_leftToFOk = g_leftToF.begin(0x29, false, &Wire);
+  if (g_leftToFOk) g_leftToF.setAddress(cfg::LEFT_ADDR);
+  else digitalWrite(cfg::LEFT_XSHUT, LOW);
+
+  digitalWrite(cfg::RIGHT_XSHUT, HIGH); delay(10);
+  g_rightToFOk = g_rightToF.begin(0x29, false, &Wire);
+  if (g_rightToFOk) g_rightToF.setAddress(cfg::RIGHT_ADDR);
+  else digitalWrite(cfg::RIGHT_XSHUT, LOW);
+
+  Serial.printf("[ToF] front=%s left=%s right=%s\n",
+                g_frontToFOk ? "OK" : "FAILED",
+                g_leftToFOk ? "OK" : "FAILED",
+                g_rightToFOk ? "OK" : "FAILED");
+}
+
+static uint16_t readToFmm(Adafruit_VL53L0X& sensor, bool ready) {
+  if (!ready) return 8190;
+  VL53L0X_RangingMeasurementData_t m;
+  sensor.rangingTest(&m, false);
+  if (m.RangeStatus == 4 || m.RangeMilliMeter == 0) return 8190;
+  return m.RangeMilliMeter;
+}
+
+static void readObstacleDistances(uint16_t& front, uint16_t& left, uint16_t& right) {
+  front = readToFmm(g_frontToF, g_frontToFOk);
+  left  = readToFmm(g_leftToF, g_leftToFOk);
+  right = readToFmm(g_rightToF, g_rightToFOk);
 }
 
 static float wrap180(float a) {
@@ -1667,6 +1730,21 @@ public:
   bool  gyroGood() const { return gyroOk_; }
 
   void start(const Step& s, Context*) override {
+    if (s.prim == Prim::AVOID_TURN) {
+      uint16_t f, l, r;
+      readObstacleDistances(f, l, r);
+      Serial.printf("[avoid] front=%u left=%u right=%u mm\n", f, l, r);
+      // Turn toward the side with more measured clearance. If neither side is
+      // confirmed clear, fail safely instead of driving blindly.
+      const bool leftClear = g_leftToFOk && l >= cfg::SIDE_CLEAR_MM;
+      const bool rightClear = g_rightToFOk && r >= cfg::SIDE_CLEAR_MM;
+      if (leftClear && (!rightClear || l >= r)) avoidDegrees_ = 90.0f;
+      else if (rightClear) avoidDegrees_ = -90.0f;
+      else { mode_ = NAV_BLOCKED; return; }
+      Step turnStep{Prim::TURN, avoidDegrees_, s.timeout_ms, s.onFail, s.gotoIdx};
+      start(turnStep, nullptr);
+      return;
+    }
     uint32_t now = millis();
     holding_ = false;
     if (s.prim == Prim::TURN) {
@@ -1698,6 +1776,7 @@ public:
     switch (mode_) {
       case TURNING: return updateTurn(now);
       case DRIVING: return updateDrive(now);
+      case NAV_BLOCKED: mode_ = STOPPED; setMotors(0, 0); return Result::FAIL;
       default:      return Result::SUCCESS;
     }
   }
@@ -1713,7 +1792,7 @@ public:
   void forceIdle() override    { setMotors(0, 0); mode_ = STOPPED; zeroing_ = false; }
 
 private:
-  enum Mode : uint8_t { STOPPED, TURNING, DRIVING };
+  enum Mode : uint8_t { STOPPED, TURNING, DRIVING, NAV_BLOCKED };
 
   Result updateTurn(uint32_t now) {
     if (!useGyro_) {                               // open-loop timed turn, dead-reckon heading
@@ -1839,7 +1918,7 @@ private:
   uint8_t  badReads_ = 0;
   bool     gyroOk_ = false;
   bool     useGyro_ = false;
-  float    targetYaw_ = 0, pendingDeg_ = 0, holdYaw_ = 0;
+  float    targetYaw_ = 0, pendingDeg_ = 0, holdYaw_ = 0, avoidDegrees_ = 0;
   int8_t   openLoopDir_ = 1;
   bool     holding_ = false;
   uint32_t holdStartMs_ = 0;
@@ -1878,7 +1957,8 @@ static Owner ownerFor(Prim p) {
     case Prim::COMPUTE_TDOA:
     case Prim::LISTEN_AFSK:   return Owner::MIC;
     case Prim::TURN:
-    case Prim::DRIVE:         return Owner::CHASSIS;
+    case Prim::DRIVE:
+    case Prim::AVOID_TURN:    return Owner::CHASSIS;
     default:                  return Owner::NONE;   // WAIT, COMPUTE_BEARING, EXEC_RECEIVED_CMD
   }
 }
@@ -2004,6 +2084,15 @@ public:
                       ctx_->distanceMeters, (int)ctx_->distanceValid, active_.param,
                       far ? "far enough, continue" : "too close, skip");
         r = far ? Result::SUCCESS : Result::FAIL;
+        break;
+      }
+
+      case Prim::CHECK_OBSTACLE: {
+        uint16_t f, l, rr;
+        readObstacleDistances(f, l, rr);
+        Serial.printf("[obstacle] front=%u left=%u right=%u mm\n", f, l, rr);
+        // A missing front sensor is treated as blocked (fail-safe).
+        r = (g_frontToFOk && f > cfg::OBSTACLE_STOP_MM) ? Result::SUCCESS : Result::FAIL;
         break;
       }
 
@@ -2215,7 +2304,7 @@ private:
 // SEQUENCES erp029
 // Step = { prim, param, timeout_ms, onFail, gotoIdx }
 // ============================================================================
-#define ROBOT_ROLE 14   // Robot A = 1, Robot B = 2
+#define ROBOT_ROLE 14   // Robot B: acoustic handshake + obstacle-aware approach
 
 static const Step CHAN_EST_A_11[] = {
   { Prim::SEND_CHIRP,      (float)CMD_LED_ON,  700, OnFail::ABORT, 0 },
@@ -2253,6 +2342,7 @@ static const Step CHIRP_N_MOVE_13[] = {
 
 };
 
+
 // ROLE 14: Robot B: handshake -> measure distance -> drive only if farther than 4 m.
 // CHECK_DISTANCE fails when the robot is too close; OnFail::GOTO then jumps to step 6,
 // skipping the DRIVE at step 5. (A "failed" check is expected here, not an error.)
@@ -2266,6 +2356,25 @@ static const Step CHIRP_DIST_MOVE_14[] = { //erp029
   /*5*/ { Prim::CHECK_DISTANCE,   1.5f,                    1000,   OnFail::GOTO,  7 },  // if dist < s.param then skip DRIVE;
   /*6*/ { Prim::DRIVE,            2.0f,                    4000,   OnFail::ABORT, 0 },  // feet
   /*7*/ { Prim::WAIT,             0,                       20,   OnFail::GOTO,  0 },  // end; sequence restarts
+};
+
+
+static const Step CHIRP_DIST_MOVE_17[] = {
+  // Robot B: handshake, turn toward A, estimate range, then advance in short
+  // segments. Check the front sensor before every segment; if blocked, turn
+  // toward the side with more clearance and retry the handshake.
+  /*0*/  { Prim::LISTEN_CHIRP,     (float)CHIRP_TAG_SOS,     100000, OnFail::GOTO, 0 },
+  /*1*/  { Prim::SEND_CHIRP,       (float)CHIRP_TAG_RESCUE,  1000,   OnFail::ABORT, 0 },
+  /*2*/  { Prim::LISTEN_CHIRP,     (float)CHIRP_TAG_REPLY,   15000,  OnFail::GOTO, 0 },
+  /*3*/  { Prim::TURN,             NAN,                     4000,   OnFail::GOTO, 0 },
+  /*4*/  { Prim::COMPUTE_DISTANCE, 0,                       1000,   OnFail::GOTO, 0 },
+  /*5*/  { Prim::CHECK_DISTANCE,   1.5f,                    1000,   OnFail::GOTO, 11 },
+  /*6*/  { Prim::CHECK_OBSTACLE,   0,                       1000,   OnFail::GOTO, 9 },
+  /*7*/  { Prim::DRIVE,            0.5f,                    1500,   OnFail::GOTO, 0 },
+  /*8*/  { Prim::WAIT,             0,                       100,    OnFail::GOTO, 0 },
+  /*9*/  { Prim::AVOID_TURN,       0,                       4000,   OnFail::GOTO, 11 },
+  /*10*/ { Prim::WAIT,             0,                       100,    OnFail::GOTO, 0 },
+  /*11*/ { Prim::WAIT,             0,                       1000,   OnFail::GOTO, 0 }, // near target or no safe side: pause and re-evaluate
 };
 
 // ROLE6
@@ -2469,6 +2578,7 @@ void setup() {
 
   AudioMemory(cfg::AUDIO_MEMORY_BLOCKS);           // once, before any Audio object is used
 
+  obstacleSensorsBegin();                         // initialize the three ToF sensors
   sup.begin();                                     // init pins, gyro calibration, audio in/out
 
   #if ROBOT_ROLE == 1 
